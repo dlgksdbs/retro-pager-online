@@ -740,11 +740,12 @@ body[data-screen="pager"] #screen-pager { display: block; animation: fadeUp .28s
   0%, 44% { opacity: 1; }
   45%, 100% { opacity: .18; }
 }
-.pager.ringing .lcd-backlight { animation: blinkBacklight .26s steps(1, end) infinite; }
+/* 벨 박자(삐 75ms + 쉼 85ms = 160ms)와 정확히 맞춘다 */
+.pager.ringing .lcd-backlight { animation: blinkBacklight .16s steps(1, end) infinite; }
 .pager.ringing .led {
   background: #ff5f5f;
   box-shadow: 0 0 14px rgba(255, 95, 95, 1), 0 0 30px rgba(255, 95, 95, .6);
-  animation: ledBlink .26s steps(1, end) infinite;
+  animation: ledBlink .16s steps(1, end) infinite;
 }
 @keyframes ledBlink { 0%, 44% { opacity: 1; } 45%, 100% { opacity: .15; } }
 .pager.ringing { animation: shake .3s ease-in-out 4; }
