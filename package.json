@@ -1,0 +1,30 @@
+{
+  "name": "retro-pager-online",
+  "version": "1.0.0",
+  "private": true,
+  "description": "90년대 감성 숫자 전용 레트로 웹 삐삐(호출기) — 로그인 · 내 삐삐 번호 · 실시간 숫자 호출 · 도트 매트릭스 LCD · 삑삑삑 벨소리",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "test": "node test/api.js",
+    "test:mobile": "node test/mobile.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "pager",
+    "beeper",
+    "retro",
+    "90s",
+    "websocket",
+    "mobile",
+    "korean",
+    "삐삐"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

@@ -1,0 +1,6 @@
+node_modules/
+data/
+.data-dev/
+.data-test-mobile/
+*.log
+.DS_Store
