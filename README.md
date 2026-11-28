@@ -10,6 +10,20 @@
 - **알림**: Web Audio 로 합성한 호출기 벨(삐-삐-삐-삐!) + 키패드 DTMF 음 + 진동 + LED/백라이트 깜빡임
 - **수신함/발신함**: ◀ ▶ 버튼으로 옛 기록 넘겨보기, 안 읽은 호출 수 표시
 
+### 화면
+
+| 로그인 | 삐삐 본체 | 숫자 수신 |
+| --- | --- | --- |
+| ![로그인](screenshots/login.png) | ![삐삐](screenshots/pager.png) | ![수신](screenshots/received.png) |
+
+| 클리어 블루 + 앰버 액정 | 숫자 암호 스티커 |
+| --- | --- |
+| ![앰버](screenshots/amber.png) | ![암호](screenshots/codes.png) |
+
+## 라이브
+
+https://retro-pager-online-production.up.railway.app
+
 ## 실행
 
 ```bash

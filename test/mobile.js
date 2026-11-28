@@ -339,6 +339,17 @@ async function lcdLitPixels(page) {
   ok('버튼 터치 크기 충분', layout.keyHeight >= 40, layout);
   ok('액정 크기', layout.lcdWidth > 260, layout);
 
+  const audio = await pageA.evaluate(() => {
+    window.PagerAudio.key('5');
+    window.PagerAudio.send();
+    const stop = window.PagerAudio.ring();
+    const info = window.PagerAudio.debug();
+    if (typeof stop === 'function') stop();
+    return info;
+  });
+  ok('오디오 엔진 살아 있음(AudioContext)', audio.hasCtx === true && (audio.state === 'running' || audio.state === 'suspended'), audio);
+  ok('무음 아님', audio.muted === false, audio);
+
   ok('A 콘솔 오류 0', errorsA.length === 0, errorsA);
   ok('B 콘솔 오류 0', errorsB.length === 0, errorsB);
 
