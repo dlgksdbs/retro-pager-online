@@ -219,6 +219,62 @@
       return cx;
     }
 
+    /**
+     * 한글·영문·숫자 문장을 도트로 찍는다.
+     * 오프스크린 캔버스에 글자를 그려 픽셀을 샘플링 → 5×7 폰트에 없는 한글도 도트 매트릭스로 보인다.
+     * opts: { w(도트폭, 기본 88), lines(줄 수, 기본 3), dim, size(글자 px, 기본 10) }
+     */
+    textBlock(str, x, y, opts = {}) {
+      const maxW = opts.w || 88;
+      const maxLines = opts.lines || 3;
+      const size = opts.size || 10;
+      const gap = 2;
+      const color = opts.dim ? COLOR.litDim : COLOR.lit;
+      const text = String(str == null ? '' : str);
+      if (!text) return 0;
+      if (!this._tc) {
+        this._tc = document.createElement('canvas');
+        this._tcx = this._tc.getContext('2d', { willReadFrequently: true });
+      }
+      const cv = this._tc;
+      const cx = this._tcx;
+      cv.width = Math.max(8, Math.round(maxW));
+      cv.height = Math.round(maxLines * (size + gap) + 2);
+      cx.clearRect(0, 0, cv.width, cv.height);
+      cx.font = size + 'px "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "Nanum Gothic", sans-serif';
+      cx.textBaseline = 'top';
+      cx.fillStyle = '#fff';
+      const lines = [];
+      let line = '';
+      for (const ch of text) {
+        if (ch === '\n') {
+          lines.push(line);
+          line = '';
+          continue;
+        }
+        if (cx.measureText(line + ch).width > maxW - 1 && line) {
+          lines.push(line);
+          line = ch;
+        } else {
+          line += ch;
+        }
+      }
+      lines.push(line);
+      const shown = lines.slice(0, maxLines);
+      if (lines.length > maxLines && shown.length) {
+        const last = shown[maxLines - 1];
+        shown[maxLines - 1] = last.slice(0, Math.max(1, last.length - 1)) + '+';
+      }
+      shown.forEach((ln, i) => cx.fillText(ln, 0, i * (size + gap) + 1));
+      const img = cx.getImageData(0, 0, cv.width, cv.height).data;
+      for (let py = 0; py < cv.height; py++) {
+        for (let px = 0; px < cv.width; px++) {
+          if (img[(py * cv.width + px) * 4 + 3] > 90) this.dot(x + px, y + py, color, !opts.dim);
+        }
+      }
+      return shown.length;
+    }
+
     writeRight(text, xRight, y, scale = 1, opts = {}) {
       const w = this.measure(text, scale);
       return this.write(text, xRight - w, y, scale, opts);

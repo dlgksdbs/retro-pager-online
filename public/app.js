@@ -1,21 +1,26 @@
 'use strict';
 
 /* =============================================================================
-   삐삐 P-2012 · 앱 컨트롤러
+   삐삐 P-2012 · 앱 컨트롤러 (2세대)
    -----------------------------------------------------------------------------
-   로그인 → 내 삐삐 번호 → 숫자 호출 송수신 · 도트 매트릭스 액정 · 벨소리
+   · 로그인 → 내 번호 → 수신함/문자·숫자 보내기
+   · 폰 키보드 입력 + 레트로 숫자 키패드 토글
+   · 최근 번호 원탭 답장 · 수신함 시트 · 웹 푸시 알림
    ============================================================================= */
 
 (function () {
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  const V = '20261202p2';
 
   const KEY = {
     token: 'pager.token.v1',
     muted: 'pager.muted.v1',
     light: 'pager.light.v1',
     case: 'pager.case.v1',
-    lcd: 'pager.lcd.v1'
+    lcd: 'pager.lcd.v1',
+    keypad: 'pager.keypad.v1',
+    recent: 'pager.recent.v1'
   };
 
   const S = {
@@ -29,6 +34,7 @@
     mode: 'inbox',
     to: '',
     digits: '',
+    text: '',
     draft: null,
     sentInfo: null,
     errCode: '',
@@ -42,8 +48,10 @@
     ws: null,
     wsTries: 0,
     ringTimer: null,
-    blinkTimer: null,
-    backlightTimer: null
+    backlightTimer: null,
+    recent: [],
+    notify: 'off',
+    keypadOpen: localStorage.getItem(KEY.keypad) !== '0'
   };
 
   let LCD = null;
@@ -53,6 +61,12 @@
 
   const digitsOf = (v) => String(v == null ? '' : v).replace(/[^0-9]/g, '');
 
+  function normalizeDigits(v) {
+    let s = String(v == null ? '' : v).replace(/\s+/g, '').replace(/[^0-9-]/g, '');
+    s = s.replace(/-+/g, '-').replace(/^-|-$/g, '');
+    return s;
+  }
+
   function formatPager(v) {
     const d = digitsOf(v);
     if (!d) return '';
@@ -61,12 +75,11 @@
     return d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7);
   }
 
-  function pad2(n) {
-    return String(n).padStart(2, '0');
-  }
-
+  const pad2 = (n) => String(n).padStart(2, '0');
   function formatTime(ts) {
     const d = new Date(ts);
+    const today = new Date();
+    if (d.toDateString() === today.toDateString()) return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
     return pad2(d.getMonth() + 1) + '/' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
   }
 
@@ -239,7 +252,7 @@
       const d = digitsOf(input.value);
       if (d.length < 4 || d.length > 11) return setMsg($('#num-msg'), '숫자 4~11자리로 입력해줘');
       try {
-        const r = await api('/api/pager/check?pager=' + encodeURIComponent(d), { auth: true });
+        const r = await api('/api/pager/check?pager=' + encodeURIComponent(d));
         if (r.available) {
           setMsg($('#num-msg'), r.formatted + ' — 쓸 수 있는 번호야!', true);
           PagerAudio.ok();
@@ -279,12 +292,12 @@
     }
   }
 
-  /* -------------------------------------------------------------------- pager */
+  /* ------------------------------------------------------------------- pager */
 
   function bindPager() {
-    $('#pager').addEventListener('click', (e) => {
+    $('#screen-pager').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-key]');
-      if (!btn) return;
+      if (!btn || !$('#screen-pager').contains(btn)) return;
       press(btn.dataset.key);
     });
 
@@ -304,17 +317,19 @@
       }
     });
 
-    $('#btn-copy').addEventListener('click', async () => {
+    const copyMe = async () => {
       const text = S.user && S.user.pagerFormatted ? S.user.pagerFormatted : '';
       if (!text) return;
       try {
         await navigator.clipboard.writeText(text);
-        toast('내 삐삐 번호 ' + text + ' 복사했어!');
+        toast('내 번호 ' + text + ' 복사했어!');
       } catch (e) {
-        toast('복사가 안 되면 길게 눌러서 복사해줘: ' + text, 3200);
+        toast('복사가 안 되면 길게 눌러 복사해줘: ' + text, 3200);
       }
       PagerAudio.nav();
-    });
+    };
+    $('#btn-copy').addEventListener('click', copyMe);
+    $('#btn-me').addEventListener('click', copyMe);
 
     $('#btn-test').addEventListener('click', () => {
       PagerAudio.unlock();
@@ -339,8 +354,62 @@
       codes.classList.toggle('is-hidden');
       PagerAudio.nav();
       if (!codes.classList.contains('is-hidden')) {
-        setTimeout(() => codes.scrollIntoView({ behavior: 'smooth', block: 'end' }), 60);
+        setTimeout(() => codes.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60);
       }
+    });
+
+    /* --- 수신함 시트 */
+    $('#btn-inbox').addEventListener('click', openInbox);
+    $('#inbox-close').addEventListener('click', closeInbox);
+    $('#inbox-sheet').addEventListener('click', (e) => {
+      if (e.target === $('#inbox-sheet')) closeInbox();
+    });
+
+    /* --- 알림 */
+    $('#btn-notify').addEventListener('click', () => {
+      if (S.notify === 'unsupported') return toast('이 브라우저는 알림을 지원하지 않아');
+      if (S.notify === 'blocked') return toast('브라우저 설정에서 알림을 허용해줘', 3000);
+      if (S.notify === 'on') return toast('알림 켜져 있어 — 문자 오면 울려', 2000);
+      enablePush();
+    });
+
+    /* --- 쓰기 */
+    const toEl = $('#compose-to');
+    const textEl = $('#compose-text');
+    toEl.addEventListener('input', () => {
+      const d = digitsOf(toEl.value).slice(0, 11);
+      toEl.value = d;
+      S.to = d;
+      if (S.mode === 'inbox' || S.mode === 'sent' || S.mode === 'error') S.mode = d ? 'to' : 'inbox';
+      draw();
+    });
+    textEl.addEventListener('input', () => {
+      S.text = textEl.value.slice(0, 120);
+      const c = $('#compose-count');
+      if (c) c.textContent = S.text.length + '/120';
+      draw();
+    });
+    textEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        sendNow();
+      }
+    });
+
+    $('#btn-send').addEventListener('click', sendNow);
+    $('#btn-reply').addEventListener('click', () => {
+      if (S.inbox.length) replyTo(S.inbox[0]);
+      else toast('아직 받은 문자가 없어');
+    });
+
+    $('#btn-keypad').addEventListener('click', () => setKeypad(!S.keypadOpen));
+
+    $('#recent').addEventListener('click', (e) => {
+      const chip = e.target.closest('.rchip');
+      if (!chip) return;
+      setRecipient(chip.dataset.num);
+      textEl.focus();
+      PagerAudio.nav();
     });
 
     window.addEventListener('keydown', (e) => {
@@ -370,6 +439,18 @@
         else if (S.ws.readyState === 1) syncMe();
       }
     });
+  }
+
+  function setKeypad(open) {
+    S.keypadOpen = !!open;
+    localStorage.setItem(KEY.keypad, S.keypadOpen ? '1' : '0');
+    const panel = $('#keypad-panel');
+    if (panel) panel.classList.toggle('is-hidden', !S.keypadOpen);
+    const btn = $('#btn-keypad');
+    if (btn) {
+      btn.setAttribute('aria-pressed', S.keypadOpen ? 'true' : 'false');
+      btn.textContent = S.keypadOpen ? '⌨ 숫자판' : '🔢 숫자판';
+    }
   }
 
   function applyTheme() {
@@ -405,7 +486,6 @@
     const blink = Math.floor(Date.now() / 500) % 2 === 0;
     LCD.clear();
     drawStatus();
-    const list = S.view === 'in' ? S.inbox : S.outbox;
     switch (S.mode) {
       case 'to':
         drawComposeTo(blink);
@@ -428,7 +508,7 @@
     LCD.signal(1, 1, S.online ? 4 : 2);
     LCD.bell(15, 1, S.muted);
     if (S.unread > 0) LCD.write('M' + Math.min(S.unread, 9), 28, 1, 1);
-    if (S.draft) LCD.write('D', 41, 1, 1, { dim: true, glow: false });
+    if (S.draft || S.text) LCD.write('D', 41, 1, 1, { dim: true, glow: false });
     const t = new Date();
     LCD.writeRight(pad2(t.getHours()) + ':' + pad2(t.getMinutes()), 72, 1, 1, { dim: true, glow: false });
     LCD.battery(78, 1, 0.86);
@@ -437,11 +517,12 @@
   function drawInbox(blink) {
     const list = S.view === 'in' ? S.inbox : S.outbox;
     if (!list.length) {
-      LCD.writeCenter('NO CALL', 17, 1);
-      LCD.writeCenter(S.view === 'in' ? 'WAITING...' : 'NOTHING SENT', 28, 1, { dim: true });
+      LCD.writeCenter('NO CALL', 16, 1);
+      LCD.writeCenter(S.view === 'in' ? 'WAITING...' : 'NOTHING SENT', 27, 1, { dim: true });
       if (S.user && S.user.pagerFormatted) {
-        LCD.writeCenter(S.user.pagerFormatted, 41, 1, { dim: true });
+        LCD.writeCenter(S.user.pagerFormatted, 40, 1, { dim: true });
       }
+      LCD.writeCenter('문자 · 숫자 OK', 47, 1, { dim: true });
       return;
     }
     if (S.idx >= list.length) S.idx = list.length - 1;
@@ -450,6 +531,13 @@
     const head = (S.view === 'in' ? 'CALL ' : 'SENT ') + (S.idx + 1) + '/' + list.length;
     LCD.write(head, 1, 10, 1);
     if (S.view === 'in' && !m.read) LCD.writeRight('NEW', 89, 10, 1);
+    const peer = S.view === 'in' ? m.fromPager : m.toPager;
+
+    if (m.text) {
+      LCD.writeRight(String(peer || ''), 89, 18, 1, { dim: true });
+      LCD.textBlock(m.text, 1, 25, { w: 88, lines: 2, size: 9 });
+      return;
+    }
 
     const d = String(m.digits || '');
     if (d.length <= 7) {
@@ -459,9 +547,8 @@
       const lines = splitChunks(d, 14).slice(0, 2);
       lines.forEach((ln, k) => LCD.write(ln, 1, 17 + k * 9, 1));
     }
-
     LCD.write(S.view === 'in' ? 'F' : 'T', 1, 34, 1, { dim: true });
-    LCD.writeRight(S.view === 'in' ? m.fromPager : m.toPager, 89, 34, 1);
+    LCD.writeRight(peer, 89, 34, 1);
     LCD.write(formatTime(m.ts), 1, 43, 1);
   }
 
@@ -481,8 +568,15 @@
   }
 
   function drawComposeMsg(blink) {
+    const typed = S.text;
     LCD.write('TO', 1, 12, 1, { dim: true });
     LCD.writeRight(formatPager(S.to), 89, 12, 1);
+    if (typed) {
+      LCD.textBlock(typed, 1, 20, { w: 88, lines: 2 });
+      LCD.cursor(2, 42, 1, blink);
+      LCD.writeRight('# SEND', 89, 44, 1, { dim: true });
+      return;
+    }
     const d = S.digits;
     if (d.length <= 7) {
       const w = LCD.measure(d, 2);
@@ -500,17 +594,17 @@
   }
 
   function drawSent() {
-    LCD.writeCenter('SENT!', 15, 2);
+    LCD.writeCenter('SENT!', 14, 2);
     if (S.sentInfo) {
-      LCD.writeCenter(S.sentInfo.to || '', 37, 1);
-      LCD.writeCenter(S.sentInfo.live ? 'LIVE' : 'SAVED', 45, 1, { dim: true });
+      LCD.writeCenter(String(S.sentInfo.to || '').replace(/-/g, ''), 35, 1);
+      LCD.writeCenter(S.sentInfo.live ? 'LIVE' : 'SAVED', 44, 1, { dim: true });
     }
   }
 
   function drawError() {
-    LCD.writeCenter('ERROR', 17, 2);
-    LCD.writeCenter(S.errCode || '', 38, 1);
-    LCD.writeCenter('TRY AGAIN', 46, 1, { dim: true });
+    LCD.writeCenter('ERROR', 16, 2);
+    LCD.writeCenter(S.errCode || '', 37, 1);
+    LCD.writeCenter('TRY AGAIN', 45, 1, { dim: true });
   }
 
   /* ------------------------------------------------------------------ keys */
@@ -521,6 +615,7 @@
     if (/^[0-9]$/.test(key)) {
       PagerAudio.key(key);
       onDigit(key);
+      syncCompose();
       draw();
       return;
     }
@@ -528,6 +623,7 @@
       case 'star':
         PagerAudio.key('*');
         onBackspace();
+        syncCompose();
         draw();
         break;
       case 'hash':
@@ -540,6 +636,7 @@
       case 'clear':
         PagerAudio.nav();
         onBackspace();
+        syncCompose();
         draw();
         break;
       case 'prev':
@@ -580,11 +677,23 @@
     }
   }
 
+  function syncCompose() {
+    const toEl = $('#compose-to');
+    if (toEl && document.activeElement !== toEl) toEl.value = S.to || '';
+    const textEl = $('#compose-text');
+    if (textEl && document.activeElement !== textEl && S.mode === 'msg' && !S.text) {
+      textEl.value = S.digits || '';
+    }
+    const c = $('#compose-count');
+    if (c && textEl) c.textContent = String(textEl.value || '').length + '/120';
+  }
+
   function onDigit(d) {
     if (S.mode === 'inbox') {
       S.mode = 'to';
       S.to = d;
       S.digits = '';
+      S.text = '';
       S.draft = null;
       S.view = 'in';
       S.idx = 0;
@@ -602,7 +711,11 @@
       return;
     }
     if (S.mode === 'sent' || S.mode === 'error') {
-      S.mode = 'inbox';
+      S.mode = 'to';
+      S.to = d;
+      S.digits = '';
+      S.text = '';
+      return;
     }
   }
 
@@ -613,6 +726,11 @@
       return;
     }
     if (S.mode === 'msg') {
+      if (S.text) {
+        S.text = '';
+        const t = $('#compose-text');
+        if (t) t.value = '';
+      }
       if (S.digits) {
         S.digits = S.digits.slice(0, -1);
         S.draft = { mode: 'msg', to: S.to, digits: S.digits };
@@ -627,30 +745,19 @@
   }
 
   async function onConfirm() {
-    if (S.mode === 'inbox') {
-      startCompose();
-      return;
-    }
-    if (S.mode === 'to') {
-      await confirmTo();
-      return;
-    }
-    if (S.mode === 'msg') {
-      await sendCall();
-    }
+    if (S.mode === 'inbox') return startCompose();
+    if (S.mode === 'to') return confirmTo();
+    if (S.mode === 'msg') return sendNow({ fromKeypad: true });
   }
 
   function onSend() {
-    if (S.mode === 'inbox') {
-      startCompose();
-      return;
-    }
+    if (S.mode === 'inbox') return startCompose();
     if (S.mode === 'to') {
       confirmTo();
       return;
     }
     if (S.mode === 'msg') {
-      sendCall();
+      sendNow({ fromKeypad: true });
       return;
     }
     S.mode = 'inbox';
@@ -667,8 +774,10 @@
       S.mode = 'to';
       S.to = '';
       S.digits = '';
+      S.text = '';
     }
     PagerAudio.ok();
+    syncCompose();
     draw();
   }
 
@@ -696,24 +805,45 @@
     S.draft = { mode: 'msg', to: S.to, digits: '' };
     PagerAudio.ok();
     toast(online ? '지금 켜져 있어 — 바로 도착!' : '지금은 꺼져 있어 — 켜면 받아', 1800);
+    syncCompose();
     draw();
   }
 
-  async function sendCall() {
-    if (!S.to) {
-      S.mode = 'to';
+  /* ------------------------------------------------------------------ send */
+
+  async function sendNow(opts) {
+    const o = opts || {};
+    const to = digitsOf((S.to || '') + '') || digitsOf($('#compose-to') && $('#compose-to').value);
+    const raw = String(S.text || '').trim();
+    if (!to || to.length < 4) {
+      lcdError('NO NUM', '받는 번호를 4자리 이상 넣어줘');
       return;
     }
-    if (!S.digits) {
-      lcdError('NO MSG', '보낼 숫자를 찍어줘');
+    if (!raw && !S.digits) {
+      lcdError('NO MSG', '보낼 문자나 숫자를 입력해줘');
+      return;
+    }
+    const numeric = raw ? /^[0-9\-\s]+$/.test(raw) : true;
+    const digits = numeric ? normalizeDigits(raw || S.digits) : '';
+    const text = numeric ? '' : raw;
+    if (digits && (digitsOf(digits).length < 1 || digitsOf(digits).length > 20)) {
+      lcdError('CHECK NUM', '숫자는 1~20자리로 보내줘');
       return;
     }
     try {
-      const r = await api('/api/send', { method: 'POST', body: { to: S.to, digits: S.digits } });
+      const r = await api('/api/send', { method: 'POST', body: { to, digits, text } });
       S.outbox.unshift(r.message);
       S.sentInfo = { to: r.message.toPager, live: !!r.delivered };
       S.mode = 'sent';
       S.draft = null;
+      S.digits = '';
+      S.text = '';
+      const tEl = $('#compose-text');
+      if (tEl) tEl.value = '';
+      const c = $('#compose-count');
+      if (c) c.textContent = '0/120';
+      S.to = to;
+      rememberRecent(to);
       PagerAudio.send();
       PagerAudio.vibrate([28, 26, 28]);
       draw();
@@ -722,7 +852,6 @@
           S.mode = 'inbox';
           S.view = 'out';
           S.idx = 0;
-          S.to = '';
           S.digits = '';
           draw();
         }
@@ -742,7 +871,7 @@
     clearTimeout(S.errTimer);
     S.errTimer = setTimeout(() => {
       if (S.mode === 'error') {
-        S.mode = S.digits ? 'msg' : S.to ? 'to' : 'inbox';
+        S.mode = S.text ? 'msg' : S.digits ? 'msg' : S.to ? 'to' : 'inbox';
         draw();
       }
     }, 1900);
@@ -757,7 +886,7 @@
     S.mode = 'inbox';
     const next = S.idx + dir;
     if (next < 0) {
-      toast(S.view === 'in' ? '가장 최근 호출이야' : '가장 최근 발신이야', 1200);
+      toast(S.view === 'in' ? '가장 최근 메시지야' : '가장 최근 발신이야', 1200);
       draw();
       return;
     }
@@ -777,10 +906,16 @@
     if (!m || m.read) return;
     m.read = true;
     S.unread = Math.max(0, S.unread - 1);
+    updateUnread();
+    renderInbox();
     api('/api/read', { method: 'POST', body: { id: m.id } }).catch(() => {});
   }
 
   /* -------------------------------------------------------------- reception */
+
+  function previewOf(m) {
+    return m.text ? m.text : m.digits;
+  }
 
   function onIncoming(m) {
     if (S.mode === 'to' || S.mode === 'msg') {
@@ -799,8 +934,12 @@
     flashBacklight();
     ringPager(1);
     vibrate();
-    toast('호출 왔어 — ' + m.fromPager + ' 에서 ' + m.digits, 3200);
+    toast('삐삐 왔어 — ' + m.fromPager + ' · ' + previewOf(m), 3200);
+    updateUnread();
+    renderInbox();
+    rememberRecent(m.fromPager);
     draw();
+    if (document.hidden) showSystemNotification(m);
   }
 
   function vibrate() {
@@ -824,14 +963,12 @@
     $('#led').classList.add('on');
     PagerAudio.stopRing();
     clearTimeout(S.ringTimer);
-    const stop = PagerAudio.ring(() => {
-      /* 박자마다 LED 점멸 (CSS 애니메이션이 처리) */
-    });
+    PagerAudio.ring(() => {});
     const len = 2600 * (repeat || 1);
     S.ringTimer = setTimeout(() => {
       pager.classList.remove('ringing');
       $('#led').classList.remove('on');
-      if (stop) stop();
+      PagerAudio.stopRing();
     }, len);
   }
 
@@ -843,7 +980,7 @@
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     let ws;
     try {
-      ws = new WebSocket(proto + '://' + location.host + '/ws?token=' + encodeURIComponent(S.token));
+      ws = new WebSocket(proto + '://' + location.host + '/ws?token=' + encodeURIComponent(S.token) + '&v=' + V);
     } catch (e) {
       scheduleReconnect();
       return;
@@ -873,6 +1010,7 @@
       if (d.type === 'call' && d.message) onIncoming(d.message);
       else if (d.type === 'hello' && typeof d.unread === 'number') {
         S.unread = d.unread;
+        updateUnread();
         draw();
       } else if (d.type === 'me' && d.user) {
         S.user = d.user;
@@ -921,11 +1059,12 @@
       S.outbox = me.outbox;
       S.unread = me.unread;
       updateMe();
+      updateUnread();
+      renderInbox();
       draw();
-      // 접속 사이에 놓친 호출이 있으면 알려주기
       const fresh = me.inbox.filter((m) => !known.has(m.id));
       if (known.size && fresh.length && S.mode === 'inbox') {
-        toast('새로 온 호출 ' + fresh.length + '건', 1800);
+        toast('새로 온 삐삐 ' + fresh.length + '건', 1800);
       }
     } catch (e) {
       if (e.status === 401) {
@@ -943,6 +1082,8 @@
       S.outbox = me.outbox;
       S.unread = me.unread;
       updateMe();
+      updateUnread();
+      renderInbox();
     } catch (e) {
       if (e.status === 401) {
         clearToken();
@@ -955,6 +1096,255 @@
   function updateMe() {
     const el = $('#me-num');
     if (el && S.user) el.textContent = S.user.pagerFormatted || '----';
+  }
+
+  function updateUnread() {
+    const b = $('#unread-badge');
+    if (!b) return;
+    const n = S.unread || 0;
+    b.textContent = String(Math.min(n, 99));
+    b.classList.toggle('on', n > 0);
+  }
+
+  /* -------------------------------------------------------------- recent num */
+
+  function loadRecent() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(KEY.recent) || '[]');
+      if (Array.isArray(raw)) S.recent = raw.filter((x) => x && x.num).slice(0, 8);
+    } catch (e) {
+      S.recent = [];
+    }
+  }
+
+  function rememberRecent(num) {
+    const d = digitsOf(num);
+    if (!d) return;
+    S.recent = [{ num: d, ts: Date.now() }].concat(S.recent.filter((x) => x.num !== d)).slice(0, 8);
+    try {
+      localStorage.setItem(KEY.recent, JSON.stringify(S.recent));
+    } catch (e) {
+      /* ignore */
+    }
+    renderRecent();
+  }
+
+  function recentFromHistory() {
+    const seen = new Map();
+    const push = (num, ts) => {
+      const d = digitsOf(num);
+      if (!d) return;
+      if (!seen.has(d) || seen.get(d) < ts) seen.set(d, ts);
+    };
+    S.inbox.forEach((m) => push(m.fromPager, m.ts));
+    S.outbox.forEach((m) => push(m.toPager, m.ts));
+    const merged = Array.from(seen.entries()).map(([num, ts]) => ({ num, ts }));
+    for (const r of S.recent) if (!seen.has(r.num)) merged.push(r);
+    return merged.sort((a, b) => b.ts - a.ts).slice(0, 8);
+  }
+
+  function renderRecent() {
+    const el = $('#recent');
+    if (!el) return;
+    const list = recentFromHistory();
+    el.textContent = '';
+    for (const r of list.slice(0, 6)) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'rchip';
+      b.dataset.num = r.num;
+      b.textContent = formatPager(r.num);
+      el.appendChild(b);
+    }
+  }
+
+  function setRecipient(num) {
+    const d = digitsOf(num);
+    S.to = d.slice(0, 11);
+    const el = $('#compose-to');
+    if (el) el.value = S.to;
+    if (S.mode === 'inbox' || S.mode === 'sent' || S.mode === 'error') S.mode = S.to ? 'to' : 'inbox';
+    syncCompose();
+    draw();
+  }
+
+  /* -------------------------------------------------------------- inbox view */
+
+  function renderInbox() {
+    const list = $('#inbox-list');
+    if (!list) return;
+    list.textContent = '';
+    const empty = $('#inbox-empty');
+    if (!S.inbox.length) {
+      if (empty) empty.classList.remove('is-hidden');
+      return;
+    }
+    if (empty) empty.classList.add('is-hidden');
+    S.inbox.slice(0, 60).forEach((m, i) => {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'inbox-item' + (m.read ? '' : ' unread');
+      item.dataset.id = m.id;
+      const from = document.createElement('span');
+      from.className = 'from';
+      from.textContent = m.fromPager || '';
+      const when = document.createElement('span');
+      when.className = 'when';
+      when.textContent = formatTime(m.ts);
+      const body = document.createElement('span');
+      body.className = 'body' + (m.text ? '' : ' digits');
+      body.textContent = m.text || m.digits || '';
+      const reply = document.createElement('span');
+      reply.className = 'reply';
+      reply.textContent = '답장 ▸';
+      item.append(from, when, body, reply);
+      item.addEventListener('click', () => replyTo(m, i));
+      list.appendChild(item);
+    });
+  }
+
+  function openInbox() {
+    renderInbox();
+    $('#inbox-sheet').classList.remove('is-hidden');
+    PagerAudio.nav();
+  }
+
+  function closeInbox() {
+    $('#inbox-sheet').classList.add('is-hidden');
+    PagerAudio.nav();
+  }
+
+  function replyTo(m, idx) {
+    if (!m) return;
+    setRecipient(m.fromPager);
+    if (S.inbox.includes(m)) {
+      S.view = 'in';
+      S.idx = typeof idx === 'number' ? idx : S.inbox.indexOf(m);
+      markCurrentRead();
+    }
+    const t = $('#compose-text');
+    closeInbox();
+    if (t) setTimeout(() => t.focus(), 120);
+    toast(formatPager(m.fromPager) + ' 에게 답장 — 보낼 내용을 입력해', 2200);
+    draw();
+  }
+
+  /* --------------------------------------------------------------- push 알림 */
+
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const raw = atob(base64);
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  function setNotifyState(state) {
+    S.notify = state;
+    const tx = $('#notify-tx');
+    const ico = $('#notify-ico');
+    const btn = $('#btn-notify');
+    if (!tx || !ico || !btn) return;
+    const map = {
+      on: ['알림 켜짐', '🔔'],
+      off: ['알림', '🔔'],
+      blocked: ['차단됨', '🔕'],
+      unsupported: ['불가', '🔕'],
+      busy: ['연결 중', '⏳']
+    };
+    const m = map[state] || map.off;
+    tx.textContent = m[0];
+    ico.textContent = m[1];
+    btn.classList.toggle('is-on', state === 'on');
+  }
+
+  function pushSupported() {
+    return (
+      typeof navigator !== 'undefined' &&
+      'serviceWorker' in navigator &&
+      typeof window !== 'undefined' &&
+      'PushManager' in window &&
+      'Notification' in window
+    );
+  }
+
+  async function initPush() {
+    if (!pushSupported()) {
+      setNotifyState('unsupported');
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      setNotifyState('blocked');
+      return;
+    }
+    if (Notification.permission !== 'granted') {
+      setNotifyState('off');
+      return;
+    }
+    try {
+      const reg = await navigator.serviceWorker.register('/sw-push.js?v=' + V, { scope: '/' });
+      const sub = await reg.pushManager.getSubscription();
+      if (!sub) return setNotifyState('off');
+      await api('/api/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } });
+      setNotifyState('on');
+    } catch (e) {
+      setNotifyState('off');
+    }
+  }
+
+  async function enablePush() {
+    if (!pushSupported()) return toast('이 브라우저는 웹 알림을 지원하지 않아');
+    setNotifyState('busy');
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        setNotifyState(perm === 'denied' ? 'blocked' : 'off');
+        toast(perm === 'denied' ? '알림이 차단됐어 — 브라우저 설정에서 허용해줘' : '알림을 허용해야 문자가 울려', 2600);
+        return;
+      }
+      const reg = await navigator.serviceWorker.register('/sw-push.js?v=' + V, { scope: '/' });
+      await navigator.serviceWorker.ready;
+      const pk = await api('/api/push/public-key');
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(pk.key)
+        });
+      }
+      await api('/api/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } });
+      setNotifyState('on');
+      PagerAudio.ok();
+      toast('알림 켜짐 — 문자 오면 폰으로 울려!', 2400);
+    } catch (e) {
+      setNotifyState('off');
+      toast('알림 연결이 안 됐어: ' + (e.message || '브라우저 제한'), 3000);
+    }
+  }
+
+  async function showSystemNotification(m) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const body = previewOf(m);
+    try {
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration('/');
+        if (reg && reg.showNotification) {
+          await reg.showNotification('삐삐 · ' + m.fromPager, {
+            body: String(body).slice(0, 120),
+            tag: 'pager-' + m.id,
+            icon: '/icon.svg',
+            badge: '/icon.svg',
+            vibrate: [70, 45, 70],
+            data: { url: '/?inbox=' + encodeURIComponent(m.id) }
+          });
+          return;
+        }
+      }
+      new Notification('삐삐 · ' + m.fromPager, { body: String(body).slice(0, 120), tag: 'pager-' + m.id, icon: '/icon.svg' });
+    } catch (e) {
+      /* 알림 실패는 조용히 넘긴다 */
+    }
   }
 
   /* ------------------------------------------------------------------ sheet */
@@ -990,7 +1380,7 @@
         S.user = r.user;
         updateMe();
         sheet.classList.add('is-hidden');
-        toast('내 삐삐 번호를 ' + r.user.pagerFormatted + ' 로 바꿨어');
+        toast('내 번호를 ' + r.user.pagerFormatted + ' 로 바꿨어');
         PagerAudio.ok();
         syncMe();
       } catch (e) {
@@ -1005,17 +1395,18 @@
   function enterPager() {
     showScreen('pager');
     updateMe();
+    updateUnread();
     applyTheme();
-    const pager = $('#pager');
-    if (pager) {
-      pager.classList.toggle('backlit', S.light);
-      pager.classList.toggle('dim', !S.light);
-    }
-    initLcd();
+    setKeypad(S.keypadOpen);
     setConn(false);
+    initLcd();
+    renderRecent();
+    renderInbox();
+    syncCompose();
     connectWS();
     if (S.inbox.length) markCurrentRead();
     draw();
+    initPush();
   }
 
   /* ------------------------------------------------------------------- boot */
@@ -1025,14 +1416,15 @@
     bindNumber();
     bindPager();
     bindSheet();
+    loadRecent();
 
-    // 첫 터치/클릭에서 오디오 잠금 해제 (모바일 자동재생 정책)
     const unlock = () => PagerAudio.unlock();
     window.addEventListener('pointerdown', unlock, { once: true });
     window.addEventListener('touchstart', unlock, { once: true, passive: true });
 
     if (!S.token) {
       showScreen('auth');
+      initPush();
       return;
     }
     try {
@@ -1043,6 +1435,16 @@
       S.unread = me.unread;
       if (!me.user.pager) showNumber();
       else enterPager();
+      const q = new URLSearchParams(location.search);
+      if (q.get('inbox') && S.user && S.user.pager) {
+        const id = q.get('inbox');
+        const i = S.inbox.findIndex((m) => m.id === id);
+        if (i >= 0) {
+          S.idx = i;
+          S.view = 'in';
+          openInbox();
+        }
+      }
     } catch (e) {
       clearToken();
       showScreen('auth');
@@ -1050,25 +1452,30 @@
     }
   }
 
-  /* 테스트용 읽기 전용 상태 훅 (화면 동작에는 영향 없음) */
+  /* 테스트용 읽기 전용 상태 훅 */
   window.__pagerState = () => ({
     mode: S.mode,
     view: S.view,
     idx: S.idx,
     unread: S.unread,
     readPending: !!S.readTimer,
-    inbox: S.inbox.map((m) => ({ id: m.id, fromPager: m.fromPager, toPager: m.toPager, digits: m.digits, read: !!m.read, ts: m.ts })),
-    outbox: S.outbox.map((m) => ({ id: m.id, fromPager: m.fromPager, toPager: m.toPager, digits: m.digits, ts: m.ts })),
+    inbox: S.inbox.map((m) => ({ id: m.id, fromPager: m.fromPager, toPager: m.toPager, digits: m.digits, text: m.text, read: !!m.read, ts: m.ts })),
+    outbox: S.outbox.map((m) => ({ id: m.id, fromPager: m.fromPager, toPager: m.toPager, digits: m.digits, text: m.text, ts: m.ts })),
     to: S.to,
     digits: S.digits,
+    text: S.text,
     user: S.user ? { username: S.user.username, pager: S.user.pager, pagerFormatted: S.user.pagerFormatted } : null,
     online: S.online,
     muted: S.muted,
     light: S.light,
     caseName: S.caseName,
     lcdTint: S.lcdTint,
-    draft: S.draft
+    draft: S.draft,
+    recent: S.recent.map((r) => r.num),
+    notify: S.notify
   });
+
+  window.__pagerPush = { enable: enablePush, state: () => S.notify, register: initPush };
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot);

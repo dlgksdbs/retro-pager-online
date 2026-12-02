@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
-<meta name="theme-color" content="#07080b">
+<meta name="theme-color" content="#05070a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>삐삐 P-2012 · 원조 숫자 전용 호출기</title>
+<title>삐삐 P-2012 · 숫자·문자 호출기</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='6' y='10' width='52' height='46' rx='10' fill='%23191b1f'/%3E%3Crect x='12' y='17' width='40' height='20' rx='4' fill='%230c2a15'/%3E%3Ctext x='32' y='33' font-size='15' font-family='monospace' fill='%237dff9f' text-anchor='middle'%3E8282%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="/style.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/style.css?v=20261202p3">
 </head>
 <body data-screen="auth">
 
@@ -16,7 +17,14 @@
   <div class="glow g1"></div>
   <div class="glow g2"></div>
   <div class="grid-lines"></div>
+  <div class="grain"></div>
 </div>
+
+<!-- 창 전환: 화면 맨 위 작은 스위치 -->
+<nav class="win-switch" aria-label="창 전환">
+  <a class="ws-btn is-on" href="/" aria-current="page"><span class="ws-ico">📟</span><span class="ws-tx">삐삐</span></a>
+  <a class="ws-btn" href="/escape?v=20261202p3"><span class="ws-ico">🏃</span><span class="ws-tx">방탈출</span></a>
+</nav>
 
 <main class="app">
 
@@ -30,8 +38,8 @@
         <span class="hero-sub">DIGITAL PAGER</span>
         <span class="hero-batt"></span>
       </div>
-      <h1>원조 숫자 삐삐</h1>
-      <p class="sub">로그인하고 내 번호를 받아서<br>숫자만 주고받는 90년대 호출기</p>
+      <h1>원조 삐삐</h1>
+      <p class="sub">로그인하고 내 번호를 받아서<br>숫자도 문자도 주고받는 90년대 호출기</p>
     </div>
 
     <div class="auth-card">
@@ -67,7 +75,7 @@
       </form>
     </div>
 
-    <p class="foot">숫자 전용 원조 방식 · 메모 없음 · 486 = 사랑해</p>
+    <p class="foot">숫자도 문자도 · 메모장 없이 바로 · 486 = 사랑해</p>
   </section>
 
   <!-- ============================ 내 삐삐 번호 설정 ============================ -->
@@ -75,7 +83,7 @@
     <div class="num-head">
       <span class="step-tag">2단계</span>
       <h2>내 삐삐 번호 정하기</h2>
-      <p>친구들이 이 번호로 숫자를 쏠 수 있어.<br>한 번 정하면 계정에 고정되고, 나중에 바꿀 수도 있어.</p>
+      <p>친구들이 이 번호로 숫자·문자를 보낼 수 있어.<br>한 번 정하면 계정에 고정되고, 나중에 바꿀 수도 있어.</p>
     </div>
 
     <div class="num-card">
@@ -96,8 +104,26 @@
     </div>
   </section>
 
-  <!-- ================================ 삐삐 본체 ================================ -->
+  <!-- ================================ 삐삐 화면 ================================ -->
   <section class="screen" id="screen-pager">
+
+    <!-- 한 화면 상단: 내 번호 · 수신함 · 알림 · 연결 -->
+    <div class="dash">
+      <button class="id-card" id="btn-me" type="button" aria-label="내 번호 복사">
+        <span class="id-k">MY PAGER</span>
+        <b class="me-num" id="me-num">----</b>
+      </button>
+      <button class="dash-btn" id="btn-inbox" type="button">
+        <span class="db-ico">📥</span><span class="db-tx">수신함</span>
+        <em class="badge" id="unread-badge">0</em>
+      </button>
+      <button class="dash-btn" id="btn-notify" type="button" title="문자 알림 받기">
+        <span class="db-ico" id="notify-ico">🔔</span><span class="db-tx" id="notify-tx">알림</span>
+      </button>
+      <span class="conn" id="conn"><i></i><span>연결 중</span></span>
+    </div>
+
+    <!-- 삐삐 본체 -->
     <div class="pager" id="pager" data-case="black" data-lcd="green">
       <span class="screw s1"></span>
       <span class="screw s2"></span>
@@ -126,18 +152,40 @@
         </div>
       </div>
 
-      <div class="grill" aria-hidden="true">
-        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-      </div>
-
       <div class="btn-row nav-row">
-        <button class="pbtn soft" data-key="prev" aria-label="이전 호출"><b>◀</b><em>이전</em></button>
-        <button class="pbtn soft" data-key="next" aria-label="다음 호출"><b>▶</b><em>다음</em></button>
+        <button class="pbtn soft" data-key="prev" aria-label="이전 메시지"><b>◀</b><em>이전</em></button>
+        <button class="pbtn soft" data-key="next" aria-label="다음 메시지"><b>▶</b><em>다음</em></button>
         <button class="pbtn soft" data-key="box" aria-label="수신함 발신함"><b>▤</b><em>함</em></button>
         <button class="pbtn soft" data-key="mute" aria-label="소리 켜기 끄기"><b id="mute-icon">♪</b><em>소리</em></button>
         <button class="pbtn soft" data-key="light" aria-label="백라이트"><b>☀</b><em>백라</em></button>
       </div>
+    </div>
 
+    <!-- 쓰기: 요즘 폰처럼 바로 입력 -->
+    <div class="compose">
+      <div class="compose-head">
+        <label class="mini-field grow">
+          <span>받는 번호</span>
+          <input id="compose-to" type="tel" inputmode="numeric" autocomplete="off" placeholder="01282828282" maxlength="13">
+        </label>
+        <button class="mini-btn" id="btn-keypad" type="button" aria-pressed="true">⌨ 숫자판</button>
+      </div>
+
+      <div class="recent" id="recent" aria-label="최근 연락한 번호"></div>
+
+      <label class="mini-field msg-field">
+        <span>보낼 문자 <em id="compose-count">0/120</em></span>
+        <textarea id="compose-text" rows="2" maxlength="120" placeholder="문자 또는 숫자 — 폰 키보드로 바로 입력"></textarea>
+      </label>
+
+      <div class="send-row">
+        <button class="mini-btn ghost" id="btn-reply" type="button">↩ 최근 답장</button>
+        <button class="btn primary send-btn" id="btn-send" type="button">보내기</button>
+      </div>
+    </div>
+
+    <!-- 레트로 숫자 키패드 (토글) -->
+    <div class="keypad-panel" id="keypad-panel">
       <div class="keypad" id="keypad">
         <button class="key" data-key="1">1</button>
         <button class="key" data-key="2">2</button>
@@ -152,46 +200,34 @@
         <button class="key" data-key="0">0</button>
         <button class="key fn" data-key="hash">#</button>
       </div>
-
       <div class="btn-row action-row">
         <button class="pbtn wide" data-key="clear">지움</button>
         <button class="pbtn wide send" data-key="send">전송</button>
       </div>
-
-      <button class="sticker-btn" id="sticker" type="button">삐삐 암호 ▸ 486 · 8282 · 1004</button>
     </div>
 
-    <p class="pad-hint" id="pad-hint">숫자를 찍으면 새 호출 · <b>전송</b>으로 보내기</p>
-
     <div class="under">
-      <div class="me-card">
-        <div class="me-left">
-          <span class="me-label">내 삐삐 번호</span>
-          <span class="me-num" id="me-num">----</span>
-        </div>
-        <div class="me-right">
-          <button class="chip" id="btn-copy" type="button">번호 복사</button>
-          <span class="conn" id="conn"><i></i><span>연결 중</span></span>
-        </div>
-      </div>
-
-      <div class="case-row">
-        <span class="case-label">케이스</span>
-        <div class="swatches" id="swatches">
-          <button class="swatch is-on" data-case="black" aria-label="블랙"></button>
-          <button class="swatch" data-case="graphite" aria-label="그라파이트"></button>
-          <button class="swatch" data-case="smoke" aria-label="스모크 클리어"></button>
-          <button class="swatch" data-case="blue" aria-label="클리어 블루"></button>
-          <button class="swatch" data-case="purple" aria-label="클리어 퍼플"></button>
-          <span class="case-label lcd-lab">액정</span>
-          <button class="swatch tint" data-lcd="green" aria-label="초록 액정"></button>
-          <button class="swatch tint amber" data-lcd="amber" aria-label="앰버 액정"></button>
+      <div class="under-row">
+        <div class="case-row">
+          <span class="case-label">케이스</span>
+          <div class="swatches" id="swatches">
+            <button class="swatch is-on" data-case="black" aria-label="블랙"></button>
+            <button class="swatch" data-case="graphite" aria-label="그라파이트"></button>
+            <button class="swatch" data-case="smoke" aria-label="스모크 클리어"></button>
+            <button class="swatch" data-case="blue" aria-label="클리어 블루"></button>
+            <button class="swatch" data-case="purple" aria-label="클리어 퍼플"></button>
+            <span class="case-label lcd-lab">액정</span>
+            <button class="swatch tint" data-lcd="green" aria-label="초록 액정"></button>
+            <button class="swatch tint amber" data-lcd="amber" aria-label="앰버 액정"></button>
+          </div>
         </div>
       </div>
 
       <div class="under-btns">
+        <button class="chip" id="btn-copy" type="button">번호 복사</button>
         <button class="chip" id="btn-change" type="button">번호 변경</button>
         <button class="chip" id="btn-test" type="button">벨소리 테스트</button>
+        <button class="chip" id="sticker" type="button">삐삐 암호</button>
         <button class="chip" id="btn-logout" type="button">로그아웃</button>
       </div>
 
@@ -207,7 +243,6 @@
           <li><b>000</b> 보고 싶어</li>
           <li><b>90210</b> 연락해</li>
         </ul>
-        <p class="codes-note">그냥 숫자만 오갔지만, 뜻은 마음대로.</p>
       </div>
     </div>
   </section>
@@ -216,10 +251,23 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<!-- 수신함 시트 -->
+<div class="sheet is-hidden" id="inbox-sheet">
+  <div class="sheet-card inbox-card">
+    <div class="sheet-head">
+      <h3>수신함</h3>
+      <button class="mini-btn" id="inbox-close" type="button">닫기</button>
+    </div>
+    <div class="inbox-list" id="inbox-list"></div>
+    <p class="inbox-empty" id="inbox-empty">아직 온 게 없어. 번호를 알려 주면 문자가 와.</p>
+  </div>
+</div>
+
+<!-- 번호 변경 시트 -->
 <div class="sheet is-hidden" id="sheet">
   <div class="sheet-card">
     <h3 id="sheet-title">번호 변경</h3>
-    <p id="sheet-desc">새 삐삐 번호를 입력해줘. 친구들은 새 번호로 쏠 수 있어.</p>
+    <p id="sheet-desc">새 삐삐 번호를 입력해줘. 친구들은 새 번호로 보낼 수 있어.</p>
     <input id="sheet-input" type="tel" inputmode="numeric" maxlength="13" placeholder="01282828282">
     <p class="form-msg" id="sheet-msg"></p>
     <div class="sheet-actions">
@@ -229,8 +277,8 @@
   </div>
 </div>
 
-<script src="/lcd.js"></script>
-<script src="/audio.js"></script>
-<script src="/app.js"></script>
+<script src="/lcd.js?v=20261202p3"></script>
+<script src="/audio.js?v=20261202p3"></script>
+<script src="/app.js?v=20261202p3"></script>
 </body>
 </html>

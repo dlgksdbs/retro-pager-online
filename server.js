@@ -13,6 +13,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
+const { createPush } = require('./push');
+const escapeGame = require('./betrayal');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = '0.0.0.0';
@@ -21,6 +23,20 @@ const DB_FILE = path.join(DATA_DIR, 'db.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const STARTED = Date.now();
 const MAX_MESSAGES_PER_USER = 300;
+const MAX_TEXT = 120;
+const push = createPush({ dataDir: DATA_DIR });
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "connect-src 'self' ws: wss:",
+  "font-src 'self' data:",
+  "media-src 'self' blob:",
+  "worker-src 'self' blob:",
+  "frame-ancestors 'none'",
+  "base-uri 'self'"
+].join('; ');
 
 /* ------------------------------------------------------------------ storage */
 
@@ -92,6 +108,17 @@ function normalizeMessageDigits(value) {
   return s;
 }
 
+/** 문자(한글·영문) — 제어문자·과도한 공백만 정리하고, 렌더링 쪽에서 이스케이프한다 */
+function normalizeMessageText(value) {
+  return String(value == null ? '' : value)
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, MAX_TEXT);
+}
+
 function pubUser(user) {
   if (!user) return null;
   return {
@@ -108,7 +135,8 @@ function pubMessage(m) {
     id: m.id,
     fromPager: formatPager(m.fromPager),
     toPager: formatPager(m.toPager),
-    digits: m.digits,
+    digits: m.digits || '',
+    text: m.text || '',
     ts: m.ts,
     read: !!m.read
   };
@@ -247,8 +275,31 @@ const server = http.createServer(async (req, res) => {
       name: 'retro-pager-online',
       uptime: Math.round((Date.now() - STARTED) / 1000),
       users: db.users.length,
-      messages: db.messages.length
+      messages: db.messages.length,
+      pushSubs: push._state.subs.length,
+      escapeRooms: escapeGame.rooms.size
     });
+  }
+
+  // 방탈출 게임 페이지 (상단 창 전환 버튼이 여기로 보낸다)
+  if (pathname === '/escape' || pathname === '/escape/') {
+    return fs.readFile(path.join(PUBLIC_DIR, 'escape.html'), (err, data) => {
+      if (err) {
+        res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
+        return res.end('escape page missing');
+      }
+      res.writeHead(200, {
+        'content-type': MIME['.html'],
+        'cache-control': 'no-store, no-cache, must-revalidate',
+        'content-security-policy': CSP,
+        'content-length': data.length
+      });
+      res.end(data);
+    });
+  }
+
+  if (pathname === '/api/escape' || pathname.startsWith('/api/escape/')) {
+    return escapeGame.handleHttp(req, res, pathname);
   }
 
   if (pathname.startsWith('/api/')) {
@@ -261,7 +312,7 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // static
+  // static (정적 파일은 항상 새로 받는다 — 폰 캐시 문제 방지)
   let filePath = pathname === '/' ? '/index.html' : pathname;
   if (!path.extname(filePath)) filePath = '/index.html';
   const full = path.join(PUBLIC_DIR, path.normalize(filePath).replace(/^([/\\])+/, ''));
@@ -273,18 +324,23 @@ const server = http.createServer(async (req, res) => {
           res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
           return res.end('not found');
         }
-        res.writeHead(200, { 'content-type': MIME['.html'], 'cache-control': 'no-cache' });
+        res.writeHead(200, {
+          'content-type': MIME['.html'],
+          'cache-control': 'no-store, no-cache, must-revalidate',
+          'content-security-policy': CSP
+        });
         res.end(html);
       });
       return;
     }
     const ext = path.extname(full).toLowerCase();
-    const cache = ext === '.html' ? 'no-cache' : 'public, max-age=3600';
-    res.writeHead(200, {
+    const headers = {
       'content-type': MIME[ext] || 'application/octet-stream',
-      'cache-control': cache,
+      'cache-control': 'no-store, no-cache, must-revalidate',
       'content-length': data.length
-    });
+    };
+    if (ext === '.html') headers['content-security-policy'] = CSP;
+    res.writeHead(200, headers);
     res.end(data);
   });
 });
@@ -348,6 +404,10 @@ async function handleApi(req, res, pathname, url) {
     });
   }
 
+  if (pathname === '/api/push/public-key' && method === 'GET') {
+    return sendJson(res, 200, { key: push.publicKey() });
+  }
+
   const me = authUser(req);
   if (!me) throw { status: 401, message: '로그인이 풀렸어. 다시 로그인해줘' };
 
@@ -392,7 +452,8 @@ async function handleApi(req, res, pathname, url) {
     return sendJson(res, 200, {
       exists: true,
       formatted: formatPager(user.pager),
-      online: !!(set && set.size)
+      online: !!(set && set.size),
+      push: push.countFor(user.id) > 0
     });
   }
 
@@ -404,10 +465,15 @@ async function handleApi(req, res, pathname, url) {
     if (!to) throw { status: 404, message: '그 번호의 삐삐가 없어. 번호를 다시 확인해줘' };
     if (to.id === me.id) throw { status: 400, message: '내 번호로는 보낼 수 없어' };
     const digits = normalizeMessageDigits(body.digits);
+    const text = normalizeMessageText(body.text);
     const count = digitsOf(digits).length;
-    if (!digits || count < 1 || count > 20) {
+    if (digits && (count < 1 || count > 20)) {
       throw { status: 400, message: '숫자는 1~20자리로 찍어줘' };
     }
+    if (!digits && !text) {
+      throw { status: 400, message: '숫자나 문자를 하나는 보내야 해' };
+    }
+    if (text.length > MAX_TEXT) throw { status: 400, message: '문자는 ' + MAX_TEXT + '자까지 보낼 수 있어' };
     const msg = {
       id: 'm' + (db.seq++),
       fromUserId: me.id,
@@ -415,6 +481,7 @@ async function handleApi(req, res, pathname, url) {
       toUserId: to.id,
       toPager: to.pager,
       digits,
+      text,
       ts: Date.now(),
       read: false
     };
@@ -423,6 +490,19 @@ async function handleApi(req, res, pathname, url) {
     if (db.messages.length > 5000) db.messages = db.messages.slice(-4000);
     save();
     const delivered = pushTo(to.id, { type: 'call', message: pubMessage(msg) });
+    // 웹 푸시 (앱이 닫혀 있어도 알림)
+    const preview = text || digits;
+    push
+      .sendToUser(to, {
+        title: '삐삐 · ' + formatPager(me.pager),
+        body: preview.slice(0, 90),
+        url: '/?inbox=' + encodeURIComponent(msg.id),
+        tag: 'pager-' + msg.id,
+        digits,
+        text: text.slice(0, 90),
+        ts: msg.ts
+      })
+      .catch(() => {});
     return sendJson(res, 200, { ok: true, message: pubMessage(msg), delivered: delivered > 0 });
   }
 
@@ -447,12 +527,41 @@ async function handleApi(req, res, pathname, url) {
     return sendJson(res, 200, { ok: true, changed, unread: unreadOf(me.id) });
   }
 
+  if (pathname === '/api/push/subscribe' && method === 'POST') {
+    const body = await readBody(req);
+    const r = push.subscribe(me, body.subscription || body, req.headers['user-agent']);
+    if (!r.ok) throw { status: 400, message: '구독 정보가 올바르지 않아' };
+    return sendJson(res, 200, { ok: true, count: r.count });
+  }
+
+  if (pathname === '/api/push/unsubscribe' && method === 'POST') {
+    const body = await readBody(req);
+    const n = push.unsubscribe(me.id, body.endpoint);
+    return sendJson(res, 200, { ok: true, removed: n });
+  }
+
+  if (pathname === '/api/push/status' && method === 'GET') {
+    return sendJson(res, 200, { ok: true, count: push.countFor(me.id), key: push.publicKey() });
+  }
+
   throw { status: 404, message: '없는 주소야' };
 }
 
 /* --------------------------------------------------------------------- boot */
 
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({ noServer: true });
+
+// /ws(삐삐) 업그레이드 라우팅
+server.on('upgrade', (req, socket, head) => {
+  let pathname = '';
+  try {
+    pathname = new URL(req.url, 'http://localhost').pathname;
+  } catch (e) {
+    pathname = '';
+  }
+  if (pathname !== '/ws') return;
+  wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+});
 
 wss.on('connection', (ws, req) => {
   let userId = null;
@@ -549,8 +658,11 @@ const heartbeat = setInterval(() => {
 heartbeat.unref();
 
 loadDb();
+escapeGame.attach(server);
 server.listen(PORT, HOST, () => {
-  console.log(`[삐삐 P-2012] http://${HOST}:${PORT} · users=${db.users.length} messages=${db.messages.length}`);
+  console.log(
+    `[삐삐 P-2012] http://${HOST}:${PORT} · users=${db.users.length} messages=${db.messages.length} · push=${push._state.subs.length} · escapeRooms=${escapeGame.rooms.size}`
+  );
 });
 
 function shutdown() {

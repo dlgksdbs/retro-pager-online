@@ -19,7 +19,8 @@ const ARGS = [
   '--disable-dev-shm-usage',
   '--single-process',
   '--no-zygote',
-  '--disable-gpu',
+  '--enable-unsafe-swiftshader',
+  '--use-angle=swiftshader',
   '--font-render-hinting=none',
   '--autoplay-policy=no-user-gesture-required',
   '--mute-audio'

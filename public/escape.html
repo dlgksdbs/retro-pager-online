@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#05070a">
+<title>탈출구는 단 하나 · 1인칭 3D 방탈출</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/escape.css?v=20261202p3">
+</head>
+<body>
+
+<canvas id="gl"></canvas>
+
+<!-- 상단 미니 창 전환 -->
+<nav class="win-switch" aria-label="창 전환">
+  <a class="ws-btn" href="/?v=20261202p3"><span class="ws-ico">📟</span><span class="ws-tx">삐삐</span></a>
+  <a class="ws-btn is-on" href="/escape?v=20261202p3" aria-current="page"><span class="ws-ico">🏃</span><span class="ws-tx">방탈출</span></a>
+</nav>
+
+<!-- =============================== 로비 =============================== -->
+<section id="lobby" class="panel">
+  <header class="lobby-head">
+    <div class="logo">🎮 <b>탈출구는 단 하나</b></div>
+    <p class="tag">1인칭 3D · 방탈출 퍼즐 + 점프맵 · 상대 방해 레이스</p>
+  </header>
+
+  <div class="lobby-body">
+    <div class="card">
+      <label class="fld">
+        <span>닉네임</span>
+        <input id="nick" maxlength="12" placeholder="탈출자" autocomplete="off">
+      </label>
+      <div class="row">
+        <button id="btn-create" class="btn primary">방 만들기</button>
+        <div class="join">
+          <input id="join-code" inputmode="numeric" maxlength="4" placeholder="방 코드 4자리">
+          <button id="btn-join" class="btn ghost">입장</button>
+        </div>
+      </div>
+      <div class="ai-row">
+        <span>AI 라이벌</span>
+        <div class="seg" id="ai-seg">
+          <button data-ai="0" class="on">없음(자동)</button>
+          <button data-ai="1">1명</button>
+          <button data-ai="2">2명</button>
+        </div>
+      </div>
+      <p class="hint">혼자면 AI 라이벌이 자동으로 붙는다. 2~4인 방 코드로 친구와 함께.</p>
+    </div>
+
+    <div class="card room">
+      <div class="room-head">
+        <span class="room-code" id="room-code">방 코드 ----</span>
+        <button id="btn-copy-code" class="mini">복사</button>
+      </div>
+      <ul id="player-list" class="players"></ul>
+      <button id="btn-start" class="btn primary" disabled>게임 시작</button>
+      <p class="hint" id="lobby-msg">방을 만들거나 코드로 입장해줘.</p>
+    </div>
+
+    <div class="card chat-card">
+      <div class="chat-feed" id="lobby-chat"></div>
+      <div class="quick" id="quick-lobby"></div>
+      <div class="chat-input">
+        <input id="lobby-chat-input" maxlength="120" placeholder="메시지 입력">
+        <button id="lobby-chat-send" class="btn small">전송</button>
+      </div>
+    </div>
+
+    <div class="card guide">
+      <h4>조작</h4>
+      <p><b>PC</b> · 클릭하면 마우스 고정 · WASD 이동 · Space 점프 · Shift 대시 · 좌클릭 밀치기 · 우클릭 막기 · E 상호작용/퍼즐 · Q 아이템 · F 전체화면</p>
+      <p><b>모바일</b> · 왼쪽 조이스틱 이동 · 오른쪽 화면 드래그 시점 · 점프 / 대시 / 밀치기 / 막기 / 상호작용 버튼</p>
+      <p class="warn">탈출구는 단 하나. 퍼즐을 풀고 점프맵을 건너 먼저 탈출 장치를 가동한 1명만 살아남는다.</p>
+    </div>
+  </div>
+</section>
+
+<!-- =============================== HUD =============================== -->
+<div id="hud" class="hidden">
+  <div class="hud-top">
+    <div class="zone-chip"><span id="zone-no">1구간</span><b id="zone-name">함정 복도</b></div>
+    <div class="objective" id="objective">목표</div>
+    <div class="timer" id="timer">06:00</div>
+  </div>
+
+  <div class="hud-players" id="hud-players"></div>
+
+  <div class="reticle"><i></i></div>
+  <div class="prompt hidden" id="prompt">E 상호작용</div>
+  <div class="stunv hidden" id="stunv">기절!</div>
+  <div class="hintline" id="hintline"></div>
+
+  <div class="chat-feed game" id="game-chat"></div>
+  <div class="quick game" id="quick-game"></div>
+
+  <!-- 모바일 조작 -->
+  <div class="stick" id="stick"><i id="stick-knob"></i></div>
+  <div class="touch-look" id="touch-look"></div>
+  <div class="btns">
+    <button class="gbtn jump" id="b-jump">점프</button>
+    <button class="gbtn dash" id="b-dash">대시</button>
+    <button class="gbtn shove" id="b-shove">밀치기</button>
+    <button class="gbtn block" id="b-block">막기</button>
+    <button class="gbtn use" id="b-use">사용</button>
+    <button class="gbtn item" id="b-item">아이템</button>
+    <button class="gbtn fs" id="b-fs">⛶</button>
+  </div>
+  <div class="chat-open"><button id="b-chat">💬</button></div>
+</div>
+
+<!-- 채팅 입력 -->
+<div id="chat-box" class="hidden">
+  <div class="quick big" id="quick-box"></div>
+  <div class="chat-input">
+    <input id="chat-input" maxlength="120" placeholder="메시지 입력 (엔터 전송)">
+    <button id="chat-send" class="btn small">전송</button>
+    <button id="chat-close" class="btn small ghost">닫기</button>
+  </div>
+</div>
+
+<!-- 키패드 퍼즐 -->
+<div id="keypad" class="modal hidden">
+  <div class="modal-card">
+    <h3>보안 키패드</h3>
+    <p>단서에서 찾은 4자리 비밀번호를 입력해.</p>
+    <div class="code-display" id="code-display">----</div>
+    <div class="keys" id="code-keys">
+      <button data-d="1">1</button><button data-d="2">2</button><button data-d="3">3</button>
+      <button data-d="4">4</button><button data-d="5">5</button><button data-d="6">6</button>
+      <button data-d="7">7</button><button data-d="8">8</button><button data-d="9">9</button>
+      <button data-d="clear" class="fn">지움</button><button data-d="0">0</button><button data-d="ok" class="fn ok">확인</button>
+    </div>
+    <button id="keypad-close" class="btn ghost">닫기</button>
+  </div>
+</div>
+
+<!-- 단서 읽기 -->
+<div id="clue" class="modal hidden">
+  <div class="modal-card clue-card">
+    <h3 id="clue-title">단서</h3>
+    <p id="clue-text"></p>
+    <button id="clue-close" class="btn ghost">닫기</button>
+  </div>
+</div>
+
+<!-- 결과 -->
+<div id="result" class="modal hidden">
+  <div class="modal-card">
+    <h3 id="result-title">결과</h3>
+    <p id="result-sub"></p>
+    <ul id="result-list" class="players"></ul>
+    <div class="row">
+      <button id="btn-again" class="btn primary">다시 하기</button>
+      <button id="btn-lobby" class="btn ghost">로비로</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+<div id="flash" class="flash"></div>
+
+<script src="/escape-sim.js?v=20261202p3"></script>
+<script type="module" src="/escape.js?v=20261202p3"></script>
+</body>
+</html>

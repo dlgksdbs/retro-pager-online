@@ -1,0 +1,15 @@
+{
+  "name": "삐삐 P-2012 · 숫자·문자 호출기",
+  "short_name": "삐삐",
+  "description": "90년대 감성 숫자·문자 삐삐. 번호로 문자를 주고받고 알림을 받는다.",
+  "start_url": "/?src=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#05070a",
+  "theme_color": "#05070a",
+  "lang": "ko",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
