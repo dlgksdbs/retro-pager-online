@@ -2,16 +2,13 @@
   "name": "retro-pager-online",
   "version": "1.0.0",
   "private": true,
-  "description": "레트로 삐삐 P-2012 (숫자·문자·웹푸시) + 1인칭 3D 방탈출 「탈출구는 단 하나」",
+  "description": "레트로 삐삐 P-2012 (숫자·문자·웹푸시)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
     "test": "node test/api.js",
-    "test:pager": "node test/mobile.js",
-    "test:escape": "node test/escape.js",
-    "test:escape-mobile": "node test/escape-mobile.js",
-    "map": "node tools/build-map.js"
+    "test:pager": "node test/mobile.js"
   },
   "engines": {
     "node": ">=18"

@@ -14,7 +14,6 @@ const path = require('path');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { createPush } = require('./push');
-const escapeGame = require('./betrayal');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = '0.0.0.0';
@@ -276,30 +275,8 @@ const server = http.createServer(async (req, res) => {
       uptime: Math.round((Date.now() - STARTED) / 1000),
       users: db.users.length,
       messages: db.messages.length,
-      pushSubs: push._state.subs.length,
-      escapeRooms: escapeGame.rooms.size
+      pushSubs: push._state.subs.length
     });
-  }
-
-  // 방탈출 게임 페이지 (상단 창 전환 버튼이 여기로 보낸다)
-  if (pathname === '/escape' || pathname === '/escape/') {
-    return fs.readFile(path.join(PUBLIC_DIR, 'escape.html'), (err, data) => {
-      if (err) {
-        res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
-        return res.end('escape page missing');
-      }
-      res.writeHead(200, {
-        'content-type': MIME['.html'],
-        'cache-control': 'no-store, no-cache, must-revalidate',
-        'content-security-policy': CSP,
-        'content-length': data.length
-      });
-      res.end(data);
-    });
-  }
-
-  if (pathname === '/api/escape' || pathname.startsWith('/api/escape/')) {
-    return escapeGame.handleHttp(req, res, pathname);
   }
 
   if (pathname.startsWith('/api/')) {
@@ -313,25 +290,17 @@ const server = http.createServer(async (req, res) => {
   }
 
   // static (정적 파일은 항상 새로 받는다 — 폰 캐시 문제 방지)
+  // 없는 주소는 삐삐 화면으로 대신 보내지 않고 404 (예전 /escape 같은 경로가 되살아나지 않게)
+  if (pathname !== '/' && !path.extname(pathname)) {
+    return sendJson(res, 404, { error: '없는 주소야' });
+  }
   let filePath = pathname === '/' ? '/index.html' : pathname;
-  if (!path.extname(filePath)) filePath = '/index.html';
   const full = path.join(PUBLIC_DIR, path.normalize(filePath).replace(/^([/\\])+/, ''));
   if (!full.startsWith(PUBLIC_DIR)) return sendJson(res, 403, { error: 'forbidden' });
   fs.readFile(full, (err, data) => {
     if (err) {
-      fs.readFile(path.join(PUBLIC_DIR, 'index.html'), (e2, html) => {
-        if (e2) {
-          res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
-          return res.end('not found');
-        }
-        res.writeHead(200, {
-          'content-type': MIME['.html'],
-          'cache-control': 'no-store, no-cache, must-revalidate',
-          'content-security-policy': CSP
-        });
-        res.end(html);
-      });
-      return;
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      return res.end('not found');
     }
     const ext = path.extname(full).toLowerCase();
     const headers = {
@@ -658,10 +627,9 @@ const heartbeat = setInterval(() => {
 heartbeat.unref();
 
 loadDb();
-escapeGame.attach(server);
 server.listen(PORT, HOST, () => {
   console.log(
-    `[삐삐 P-2012] http://${HOST}:${PORT} · users=${db.users.length} messages=${db.messages.length} · push=${push._state.subs.length} · escapeRooms=${escapeGame.rooms.size}`
+    `[삐삐 P-2012] http://${HOST}:${PORT} · users=${db.users.length} messages=${db.messages.length} · push=${push._state.subs.length}`
   );
 });
 
